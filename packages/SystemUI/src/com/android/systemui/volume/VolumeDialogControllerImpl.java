@@ -586,6 +586,8 @@ public class VolumeDialogControllerImpl implements VolumeDialogController, Dumpa
     boolean onVolumeChangedW(int stream, int flags, boolean sendChanges) {
         final boolean showUI = shouldShowUI(flags);
         final boolean fromKey = (flags & AudioManager.FLAG_FROM_KEY) != 0;
+        final boolean initialKeyPress =
+                (flags & AudioManager.FLAG_FROM_KEY_INITIAL_PRESS) != 0;
         final boolean showVibrateHint = (flags & AudioManager.FLAG_SHOW_VIBRATE_HINT) != 0;
         final boolean showSilentHint = (flags & AudioManager.FLAG_SHOW_SILENT_HINT) != 0;
         boolean changed = false;
@@ -600,7 +602,7 @@ public class VolumeDialogControllerImpl implements VolumeDialogController, Dumpa
         }
         if (showUI) {
             onShowRequestedW(Events.SHOW_REASON_VOLUME_CHANGED);
-            if (fromKey && mVolumeKeyHapticEffect >= 0) {
+            if (fromKey && initialKeyPress && mVolumeKeyHapticEffect >= 0) {
                 mVibrator.vibrate(mVolumeKeyHapticEffect);
             }
         }

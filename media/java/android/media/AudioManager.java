@@ -665,6 +665,12 @@ public class AudioManager {
      */
     public static final int FLAG_ABSOLUTE_VOLUME = 1 << 13;
 
+    /**
+     * Marks the first down event of a hardware volume key press.
+     * @hide
+     */
+    public static final int FLAG_FROM_KEY_INITIAL_PRESS = 1 << 14;
+
     /** @hide */
     @IntDef(prefix = {"ENCODED_SURROUND_OUTPUT_"}, value = {
             ENCODED_SURROUND_OUTPUT_UNKNOWN,
@@ -726,6 +732,7 @@ public class AudioManager {
             FLAG_SHOW_VIBRATE_HINT,
             FLAG_FROM_KEY,
             FLAG_ABSOLUTE_VOLUME,
+            FLAG_FROM_KEY_INITIAL_PRESS,
     })
     @Retention(RetentionPolicy.SOURCE)
     // TODO(308698465) remove due to potential conflict with the new flags class
@@ -758,6 +765,7 @@ public class AudioManager {
             //FLAG_SHOW_VIBRATE_HINT,        removed due to @hide
             //FLAG_FROM_KEY,                 removed due to @SystemApi
             //FLAG_ABSOLUTE_VOLUME,          removed due to @hide
+            //FLAG_FROM_KEY_INITIAL_PRESS,  removed due to @hide
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface PublicVolumeFlags {}
@@ -789,6 +797,7 @@ public class AudioManager {
             //FLAG_SHOW_VIBRATE_HINT,        removed due to @hide
             FLAG_FROM_KEY,
             //FLAG_ABSOLUTE_VOLUME,          removed due to @hide
+            //FLAG_FROM_KEY_INITIAL_PRESS,  removed due to @hide
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface SystemVolumeFlags {}
@@ -811,6 +820,7 @@ public class AudioManager {
         FLAG_NAMES.put(FLAG_SHOW_VIBRATE_HINT, "FLAG_SHOW_VIBRATE_HINT");
         FLAG_NAMES.put(FLAG_FROM_KEY, "FLAG_FROM_KEY");
         FLAG_NAMES.put(FLAG_ABSOLUTE_VOLUME, "FLAG_ABSOLUTE_VOLUME");
+        FLAG_NAMES.put(FLAG_FROM_KEY_INITIAL_PRESS, "FLAG_FROM_KEY_INITIAL_PRESS");
     }
 
     /** @hide */

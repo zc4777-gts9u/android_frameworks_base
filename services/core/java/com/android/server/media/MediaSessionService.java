@@ -2405,6 +2405,10 @@ public class MediaSessionService extends SystemService implements Monitor {
             }
             if (down || up) {
                 int flags = AudioManager.FLAG_FROM_KEY;
+                final boolean initialKeyDown = down && keyEvent.getRepeatCount() == 0;
+                if (initialKeyDown) {
+                    flags |= AudioManager.FLAG_FROM_KEY_INITIAL_PRESS;
+                }
                 if (!musicOnly) {
                     // These flags are consistent with the home screen
                     if (up) {
@@ -2421,7 +2425,7 @@ public class MediaSessionService extends SystemService implements Monitor {
                     dispatchAdjustVolumeLocked(packageName, opPackageName, pid, uid,
                             asSystemService, stream, direction, flags, musicOnly);
                 } else if (isMute) {
-                    if (down && keyEvent.getRepeatCount() == 0) {
+                    if (initialKeyDown) {
                         int muteDirection = mHasFeatureDesktop
                                 ? AudioManager.ADJUST_MUTE : AudioManager.ADJUST_TOGGLE_MUTE;
                         dispatchAdjustVolumeLocked(packageName, opPackageName, pid, uid,

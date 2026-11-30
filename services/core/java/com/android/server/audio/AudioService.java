@@ -4095,9 +4095,10 @@ public class AudioService extends IAudioService.Stub
     //                                   KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE
     public void handleVolumeKey(@NonNull KeyEvent event, boolean isOnTv,
             @NonNull String callingPackage, @NonNull String caller) {
+        final boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
         int keyEventMode = AudioDeviceVolumeManager.ADJUST_MODE_NORMAL;
         if (isOnTv) {
-            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            if (down) {
                 keyEventMode = AudioDeviceVolumeManager.ADJUST_MODE_START;
             } else { // may catch more than ACTION_UP, but will end vol adjustement
                 // the vol key is either released (ACTION_UP), or multiple keys are pressed
@@ -4105,12 +4106,16 @@ public class AudioService extends IAudioService.Stub
                 // the repeated volume adjustement
                 keyEventMode = AudioDeviceVolumeManager.ADJUST_MODE_END;
             }
-        } else if (event.getAction() != KeyEvent.ACTION_DOWN) {
+        } else if (!down) {
             return;
         }
 
         int flags = AudioManager.FLAG_SHOW_UI | AudioManager.FLAG_PLAY_SOUND
                 | AudioManager.FLAG_FROM_KEY;
+        final boolean initialKeyDown = down && event.getRepeatCount() == 0;
+        if (initialKeyDown) {
+            flags |= AudioManager.FLAG_FROM_KEY_INITIAL_PRESS;
+        }
 
         switch (event.getKeyCode()) {
             case KeyEvent.KEYCODE_VOLUME_UP:
@@ -4124,7 +4129,7 @@ public class AudioService extends IAudioService.Stub
                             Binder.getCallingUid(), Binder.getCallingPid(), true, keyEventMode);
                 break;
             case KeyEvent.KEYCODE_VOLUME_MUTE:
-                if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                if (initialKeyDown) {
                     adjustSuggestedStreamVolume(AudioManager.ADJUST_TOGGLE_MUTE,
                             AudioManager.USE_DEFAULT_STREAM_TYPE, flags, callingPackage, caller,
                             Binder.getCallingUid(), Binder.getCallingPid(),

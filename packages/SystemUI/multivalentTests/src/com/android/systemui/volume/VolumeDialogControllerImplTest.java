@@ -42,6 +42,7 @@ import android.media.IAudioService;
 import android.media.session.MediaSession;
 import android.os.Handler;
 import android.os.Process;
+import android.os.VibrationEffect;
 import android.testing.TestableLooper;
 import android.view.accessibility.AccessibilityManager;
 
@@ -57,6 +58,7 @@ import com.android.systemui.dump.DumpManager;
 import com.android.systemui.keyguard.WakefulnessLifecycle;
 import com.android.systemui.kosmos.Kosmos;
 import com.android.systemui.plugins.VolumeDialogController;
+import com.android.systemui.res.R;
 import com.android.systemui.settings.UserTracker;
 import com.android.systemui.statusbar.VibratorHelper;
 import com.android.systemui.util.RingerModeLiveData;
@@ -153,6 +155,8 @@ public class VolumeDialogControllerImplTest extends SysuiTestCase {
         mThreadFactory.setLooper(TestableLooper.get(this).getLooper());
         mFakeAudioSharingInteractor = spy(new FakeAudioSharingInteractor());
         mFakeAudioSharingInteractor.setAudioSharingVolumeBarAvailable(true);
+        overrideResource(R.integer.config_volumeDialogKeyHapticEffect,
+                VibrationEffect.EFFECT_CLICK);
         mVolumeController =
                 new TestableVolumeDialogControllerImpl(
                         mContext,
@@ -204,6 +208,24 @@ public class VolumeDialogControllerImplTest extends SysuiTestCase {
                 WakefulnessLifecycle.WAKEFULNESS_AWAKE);
         mVolumeController.onVolumeChangedW(0, AudioManager.FLAG_SHOW_UI, true);
         verify(mCallback, times(1)).onShowRequested(Events.SHOW_REASON_VOLUME_CHANGED, false,
+                LOCK_TASK_MODE_NONE);
+    }
+
+    @Test
+    public void testVolumeChangeW_keyRepeatsOnlyVibrateOnInitialDown() {
+        mVolumeController.setDeviceInteractive(true);
+        when(mWakefullnessLifcycle.getWakefulness()).thenReturn(
+                WakefulnessLifecycle.WAKEFULNESS_AWAKE);
+        final int keyFlags = AudioManager.FLAG_SHOW_UI | AudioManager.FLAG_FROM_KEY;
+        final int initialKeyFlags = keyFlags | AudioManager.FLAG_FROM_KEY_INITIAL_PRESS;
+
+        mVolumeController.onVolumeChangedW(AudioManager.STREAM_MUSIC, initialKeyFlags, true);
+        mVolumeController.onVolumeChangedW(AudioManager.STREAM_MUSIC, keyFlags, true);
+        mVolumeController.onVolumeChangedW(AudioManager.STREAM_MUSIC, keyFlags, true);
+        mVolumeController.onVolumeChangedW(AudioManager.STREAM_MUSIC, initialKeyFlags, true);
+
+        verify(mVibrator, times(2)).vibrate(VibrationEffect.EFFECT_CLICK);
+        verify(mCallback, times(4)).onShowRequested(Events.SHOW_REASON_VOLUME_CHANGED, false,
                 LOCK_TASK_MODE_NONE);
     }
 
