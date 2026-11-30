@@ -125,6 +125,29 @@ class SliderHapticFeedbackProviderTest : SysuiTestCase() {
         }
 
     @Test
+    fun playHapticAtProgress_whenDragTextureDisabled_playsOnlyBookendHaptics() =
+        testScope.runTest {
+            val provider =
+                SliderHapticFeedbackProvider(
+                    vibratorHelper,
+                    msdlPlayer,
+                    dragVelocityProvider,
+                    config.copy(vibrateOnDragTexture = false),
+                    kosmos.fakeSystemClock,
+                )
+
+            provider.onLowerBookend()
+            provider.onProgress(0.5f)
+            provider.onLowerBookend()
+
+            assertThat(msdlPlayer.tokensPlayed)
+                .containsExactly(
+                    MSDLToken.DRAG_THRESHOLD_INDICATOR_LIMIT,
+                    MSDLToken.DRAG_THRESHOLD_INDICATOR_LIMIT,
+                )
+        }
+
+    @Test
     fun playHapticAtProgress_forDiscreteSlider_playsDiscreteSliderToken() =
         with(kosmos) {
             config = SliderHapticFeedbackConfig(sliderStepSize = 0.2f)

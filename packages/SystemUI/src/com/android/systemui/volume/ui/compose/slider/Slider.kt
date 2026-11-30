@@ -52,6 +52,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.res.booleanResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -63,6 +64,7 @@ import androidx.compose.ui.semantics.stateDescription
 import com.android.app.tracing.coroutines.launchTraced
 import com.android.systemui.haptics.slider.compose.ui.SliderHapticsViewModel
 import com.android.systemui.lifecycle.rememberViewModel
+import com.android.systemui.res.R
 import com.android.systemui.volume.haptics.ui.VolumeHapticsConfigs
 import kotlin.math.round
 import kotlin.time.Duration
@@ -319,13 +321,20 @@ private fun Haptics.rememberViewModel(
     return when (this) {
         is Haptics.Disabled -> null
         is Haptics.Enabled -> {
+            val dragHapticsEnabled =
+                booleanResource(R.bool.config_volumeSliderDragHapticsEnabled)
+            val feedbackConfig = hapticConfigs.hapticFeedbackConfig
             hapticsViewModelFactory.let {
                 rememberViewModel(traceName = "SliderHapticsViewModel") {
                         it.create(
                             interactionSource,
                             valueRange,
                             orientation,
-                            hapticConfigs.hapticFeedbackConfig,
+                            if (dragHapticsEnabled || isDiscrete()) {
+                                feedbackConfig
+                            } else {
+                                feedbackConfig.copy(vibrateOnDragTexture = false)
+                            },
                             hapticConfigs.sliderTrackerConfig,
                         )
                     }

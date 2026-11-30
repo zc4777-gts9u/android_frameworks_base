@@ -733,6 +733,9 @@
          are silent and only the key event plays this effect. Set to -1 for slider feedback. -->
     <integer name="config_volumeDialogKeyHapticEffect">-1</integer>
 
+    <!-- Whether continuous volume sliders vibrate while being dragged. -->
+    <bool name="config_volumeSliderDragHapticsEnabled">true</bool>
+
     <!-- The properties of the face auth front camera for outer display in pixels -->
     <integer-array name="config_face_auth_props">
         <!-- sensorLocationX -->

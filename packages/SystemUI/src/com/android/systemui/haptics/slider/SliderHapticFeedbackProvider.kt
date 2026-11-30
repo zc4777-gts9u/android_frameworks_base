@@ -227,7 +227,9 @@ class SliderHapticFeedbackProvider(
     }
 
     override fun onProgress(@FloatRange(from = 0.0, to = 1.0) progress: Float) {
-        vibrateDragTexture(abs(velocityProvider.getTrackedVelocity()), progress)
+        if (config.vibrateOnDragTexture) {
+            vibrateDragTexture(abs(velocityProvider.getTrackedVelocity()), progress)
+        }
         hasVibratedAtUpperBookend = false
         hasVibratedAtLowerBookend = false
     }

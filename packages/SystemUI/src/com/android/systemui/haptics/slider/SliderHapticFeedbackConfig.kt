@@ -51,4 +51,6 @@ data class SliderHapticFeedbackConfig(
     @FloatRange(from = 0.0) val sliderStepSize: Float = 0f,
     /** A filter that determines values for which haptics are triggered */
     val filter: SliderHapticFeedbackFilter = SliderHapticFeedbackFilter(),
+    /** Whether changes in progress between the bookends trigger drag texture haptics */
+    val vibrateOnDragTexture: Boolean = true,
 )
