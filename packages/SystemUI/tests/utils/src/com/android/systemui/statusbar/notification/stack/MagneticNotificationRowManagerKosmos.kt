@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar.notification.stack
 
+import android.content.res.mainResources
 import com.android.systemui.dump.dumpManager
 import com.android.systemui.haptics.msdl.msdlPlayer
 import com.android.systemui.kosmos.Kosmos
@@ -35,5 +36,6 @@ val Kosmos.magneticNotificationRowManagerImpl by
             NotificationRoundnessManager(dumpManager),
             mock<NotificationRowLogger>(),
             systemClock,
+            mainResources,
         )
     }

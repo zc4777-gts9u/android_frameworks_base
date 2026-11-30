@@ -4,4 +4,6 @@
     <integer name="config_msdlUnlockHapticEffect">-1</integer>
     <!-- Predefined effect ID for unsupported switch compositions; -1 keeps stock fallback. -->
     <integer name="config_msdlSwitchHapticEffect">-1</integer>
+    <!-- Whether notification swipes play continuous drag haptics. -->
+    <bool name="config_notificationSwipeDragHapticsEnabled">true</bool>
 </resources>

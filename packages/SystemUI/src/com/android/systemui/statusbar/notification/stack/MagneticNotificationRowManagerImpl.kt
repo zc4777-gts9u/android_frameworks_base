@@ -16,9 +16,12 @@
 
 package com.android.systemui.statusbar.notification.stack
 
+import android.content.res.Resources
 import android.os.VibrationAttributes
 import androidx.dynamicanimation.animation.SpringForce
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.dagger.qualifiers.Main
+import com.android.systemui.res.R
 import com.android.systemui.statusbar.notification.Roundable
 import com.android.systemui.statusbar.notification.TopBottomRoundness
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
@@ -43,6 +46,7 @@ constructor(
     private val notificationRoundnessManager: NotificationRoundnessManager,
     private val logger: NotificationRowLogger,
     private val systemClock: SystemClock,
+    @Main resources: Resources,
 ) : MagneticNotificationRowManager {
 
     var currentState = State.IDLE
@@ -87,6 +91,9 @@ constructor(
     private val detachDirectionEstimator = DirectionEstimator()
 
     private var magneticSwipeInfoProvider: MagneticNotificationRowManager.SwipeInfoProvider? = null
+
+    private val swipeDragHapticsEnabled =
+        resources.getBoolean(R.bool.config_notificationSwipeDragHapticsEnabled)
 
     // Last time pulling haptics played, in milliseconds since boot
     // (see SystemClock.elapsedRealtime)
@@ -250,6 +257,7 @@ constructor(
     }
 
     private fun playPullHaptics(mappedTranslation: Float, canSwipedBeDismissed: Boolean) {
+        if (!swipeDragHapticsEnabled) return
         val currentTime = systemClock.elapsedRealtime()
         if ((currentTime - lastVibrationTime) < VIBRATION_TIME_THRESHOLD) return
         lastVibrationTime = currentTime

@@ -24,12 +24,15 @@ import com.android.systemui.SysuiTestCase
 import com.android.systemui.haptics.fakeVibratorHelper
 import com.android.systemui.haptics.msdl.fakeMSDLPlayer
 import com.android.systemui.kosmos.testScope
+import com.android.systemui.res.R
 import com.android.systemui.statusbar.notification.Roundable
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
 import com.android.systemui.statusbar.notification.stack.MagneticNotificationRowManagerImpl.State
 import com.android.systemui.statusbar.phone.fake
 import com.android.systemui.statusbar.phone.notificationTargetsHelper
 import com.android.systemui.testKosmos
+import com.android.systemui.util.time.fakeSystemClock
+import com.android.systemui.util.time.systemClock
 import com.google.android.msdl.data.model.MSDLToken
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
@@ -52,7 +55,7 @@ class MagneticNotificationRowManagerImplTest : SysuiTestCase() {
     private val msdlPlayer = kosmos.fakeMSDLPlayer
     private val vibratorHelper = kosmos.fakeVibratorHelper
 
-    private val underTest = kosmos.magneticNotificationRowManagerImpl
+    private val underTest by lazy { kosmos.magneticNotificationRowManagerImpl }
 
     private lateinit var magneticRowListeners: MutableList<TestableMagneticRowListener>
     private lateinit var children: MutableList<ExpandableNotificationRow>
@@ -200,6 +203,18 @@ class MagneticNotificationRowManagerImplTest : SysuiTestCase() {
             // THEN the swiped view detaches and the correct detach haptics play
             assertThat(underTest.currentState).isEqualTo(State.DETACHED)
             assertThat(msdlPlayer.latestTokenPlayed).isEqualTo(MSDLToken.SWIPE_THRESHOLD_INDICATOR)
+        }
+
+    @Test
+    fun dismissWithDragHapticsDisabled_playsThresholdHapticOnce() =
+        kosmos.testScope.runTest {
+            overrideResource(R.bool.config_notificationSwipeDragHapticsEnabled, false)
+            kosmos.systemClock = kosmos.fakeSystemClock.apply { advanceTime(100) }
+
+            setDetachedState()
+            underTest.onMagneticInteractionEnd(swipedRow, dismissing = true, velocity = null)
+
+            assertThat(msdlPlayer.tokensPlayed).containsExactly(MSDLToken.SWIPE_THRESHOLD_INDICATOR)
         }
 
     @Test
