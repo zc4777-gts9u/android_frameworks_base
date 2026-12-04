@@ -28,6 +28,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -52,6 +53,7 @@ import com.android.systemui.broadcast.BroadcastDispatcher;
 import com.android.systemui.dock.DockManager;
 import com.android.systemui.doze.DozeTriggers.DozingUpdateUiEvent;
 import com.android.systemui.log.SessionTracker;
+import com.android.systemui.res.R;
 import com.android.systemui.settings.UserTracker;
 import com.android.systemui.statusbar.phone.DozeParameters;
 import com.android.systemui.statusbar.policy.DevicePostureController;
@@ -75,6 +77,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
@@ -700,6 +703,38 @@ public class DozeTriggersTest extends SysuiTestCase {
 
         // THEN aod interrupt never be sent
         verify(mAuthController, never()).onAodInterrupt(anyInt(), anyInt(), anyFloat(), anyFloat());
+    }
+
+    @Test
+    public void screenOffUdfps_requestsRefreshRateBeforePulseAndReleasesIt() throws Exception {
+        mContext.getOrCreateTestableResources().addOverride(
+                R.bool.config_requestMaxRefreshRateForScreenOffUdfps, true);
+        when(mMachine.getState()).thenReturn(DozeMachine.State.DOZE);
+
+        mTriggers.onSensor(DozeLog.REASON_SENSOR_UDFPS_LONG_PRESS, false, 100, 100,
+                new float[]{0, 1, 2, 3, 4});
+
+        InOrder order = inOrder(mAuthController, mMachine);
+        order.verify(mAuthController).requestMaxRefreshRate(true);
+        order.verify(mMachine).requestPulse(DozeLog.REASON_SENSOR_UDFPS_LONG_PRESS);
+
+        mTriggers.transitionTo(
+                DozeMachine.State.DOZE_PULSING_WITHOUT_UI, DozeMachine.State.DOZE_PULSE_DONE);
+
+        order.verify(mAuthController).requestMaxRefreshRate(false);
+    }
+
+    @Test
+    public void udfpsOnAod_doesNotRequestEarlyRefreshRate() throws Exception {
+        mContext.getOrCreateTestableResources().addOverride(
+                R.bool.config_requestMaxRefreshRateForScreenOffUdfps, true);
+        when(mMachine.getState()).thenReturn(DozeMachine.State.DOZE_AOD);
+
+        mTriggers.onSensor(DozeLog.REASON_SENSOR_UDFPS_LONG_PRESS, false, 100, 100,
+                new float[]{0, 1, 2, 3, 4});
+
+        verify(mMachine).requestPulse(DozeLog.REASON_SENSOR_UDFPS_LONG_PRESS);
+        verify(mAuthController, never()).requestMaxRefreshRate(anyBoolean());
     }
 
     private void waitForSensorManager() {

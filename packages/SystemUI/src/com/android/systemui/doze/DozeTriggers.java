@@ -28,6 +28,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.hardware.display.AmbientDisplayConfiguration;
+import android.os.RemoteException;
 import android.os.SystemClock;
 import android.text.format.Formatter;
 import android.util.IndentingPrintWriter;
@@ -47,6 +48,7 @@ import com.android.systemui.doze.DozeMachine.State;
 import com.android.systemui.doze.dagger.DozeScope;
 import com.android.systemui.keyguard.shared.model.FingerprintAuthenticationStatus;
 import com.android.systemui.log.SessionTracker;
+import com.android.systemui.res.R;
 import com.android.systemui.settings.UserTracker;
 import com.android.systemui.statusbar.phone.DozeParameters;
 import com.android.systemui.statusbar.policy.DevicePostureController;
@@ -110,6 +112,7 @@ public class DozeTriggers implements DozeMachine.Part {
 
     private long mNotificationPulseTime;
     private Runnable mAodInterruptRunnable;
+    private boolean mScreenOffUdfpsRefreshRateRequested;
 
     /** see {@link #onProximityFar} prox for callback */
     private boolean mWantProxSensor;
@@ -241,6 +244,7 @@ public class DozeTriggers implements DozeMachine.Part {
 
     @Override
     public void destroy() {
+        setScreenOffUdfpsRefreshRateRequested(false);
         mDozeSensors.destroy();
         mProxCheck.destroy();
     }
@@ -477,6 +481,7 @@ public class DozeTriggers implements DozeMachine.Part {
                 break;
             case DOZE:
                 mAodInterruptRunnable = null;
+                setScreenOffUdfpsRefreshRateRequested(false);
                 mWantProxSensor = false;
                 mWantSensors = true;
                 mWantTouchScreenSensors = true;
@@ -484,6 +489,7 @@ public class DozeTriggers implements DozeMachine.Part {
                 break;
             case DOZE_AOD:
                 mAodInterruptRunnable = null;
+                setScreenOffUdfpsRefreshRateRequested(false);
                 mWantProxSensor = true;
                 mWantSensors = true;
                 mWantTouchScreenSensors = true;
@@ -512,6 +518,7 @@ public class DozeTriggers implements DozeMachine.Part {
                 mWantTouchScreenSensors = false;
                 break;
             case DOZE_PULSE_DONE:
+                setScreenOffUdfpsRefreshRateRequested(false);
                 mDozeSensors.requestTemporaryDisable();
                 break;
             case DOZE_SUSPEND_TRIGGERS:
@@ -538,6 +545,7 @@ public class DozeTriggers implements DozeMachine.Part {
     }
 
     private void stopListeningToAllTriggers() {
+        setScreenOffUdfpsRefreshRateRequested(false);
         unregisterCallbacks();
         mDozeSensors.setListening(false, false, false);
         mDozeSensors.setProxListening(false);
@@ -660,6 +668,13 @@ public class DozeTriggers implements DozeMachine.Part {
                     return;
                 }
 
+                if (reason == DozeLog.REASON_SENSOR_UDFPS_LONG_PRESS
+                        && dozeState == State.DOZE
+                        && mContext.getResources().getBoolean(
+                                R.bool.config_requestMaxRefreshRateForScreenOffUdfps)) {
+                    // Set the vote before the pulse turns the display on.
+                    setScreenOffUdfpsRefreshRateRequested(true);
+                }
                 mMachine.requestPulse(reason);
             }
         }, !mDozeParameters.getProxCheckBeforePulse() || performedProxCheck, reason);
@@ -667,6 +682,18 @@ public class DozeTriggers implements DozeMachine.Part {
         // Logs request pulse reason on AOD screen.
         Optional.ofNullable(DozingUpdateUiEvent.fromReason(reason))
                 .ifPresent(uiEventEnum -> mUiEventLogger.log(uiEventEnum, getKeyguardSessionId()));
+    }
+
+    private void setScreenOffUdfpsRefreshRateRequested(boolean requested) {
+        if (mScreenOffUdfpsRefreshRateRequested == requested) {
+            return;
+        }
+        try {
+            mAuthController.requestMaxRefreshRate(requested);
+            mScreenOffUdfpsRefreshRateRequested = requested;
+        } catch (RemoteException e) {
+            Log.w(TAG, "Unable to update the screen-off UDFPS refresh rate request", e);
+        }
     }
 
     private boolean canPulse(

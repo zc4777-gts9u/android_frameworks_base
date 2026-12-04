@@ -821,6 +821,8 @@
 
     <!-- Whether a power-button reveal from a blank display waits for screen-on. -->
     <bool name="config_waitForScreenOnBeforePowerButtonReveal">false</bool>
+    <!-- Request the authentication refresh rate before waking a powered-off display for UDFPS. -->
+    <bool name="config_requestMaxRefreshRateForScreenOffUdfps">false</bool>
 
     <!-- Which device wake-ups will trigger passive auth. These values correspond with
          PowerManager#WakeReason. -->
