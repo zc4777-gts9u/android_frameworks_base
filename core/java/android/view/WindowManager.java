@@ -4727,6 +4727,13 @@ public interface WindowManager extends ViewManager {
         public static final int INPUT_FEATURE_CAPTURE_KEYBOARD = 1 << 5;
 
         /**
+         * A trusted fingerprint overlay needs the touch stream for sensor capture.
+         * New touch events on other windows continue through palm rejection.
+         * @hide
+         */
+        public static final int INPUT_FEATURE_RECEIVE_PALM_GESTURES = 1 << 6;
+
+        /**
          * An internal annotation for flags that can be specified to {@link #inputFeatures}.
          *
          * NOTE: These are not the same as {@link android.os.InputConfig} flags.
@@ -4740,7 +4747,8 @@ public interface WindowManager extends ViewManager {
                 INPUT_FEATURE_SPY,
                 INPUT_FEATURE_SENSITIVE_FOR_PRIVACY,
                 INPUT_FEATURE_DISPLAY_TOPOLOGY_AWARE,
-                INPUT_FEATURE_CAPTURE_KEYBOARD
+                INPUT_FEATURE_CAPTURE_KEYBOARD,
+                INPUT_FEATURE_RECEIVE_PALM_GESTURES
         })
         public @interface InputFeatureFlags {
         }

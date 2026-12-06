@@ -24,6 +24,7 @@ import android.os.MessageQueue;
 import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.util.Log;
 import android.util.SparseIntArray;
+import android.util.SparseLongArray;
 
 import dalvik.system.CloseGuard;
 
@@ -39,6 +40,9 @@ import java.lang.ref.WeakReference;
 public abstract class InputEventReceiver {
     private static final String TAG = "InputEventReceiver";
 
+    // Internal axis written by TouchInputMapper for the Samsung touchscreen.
+    private static final int AXIS_SAMSUNG_PALM = 55;
+
     private final CloseGuard mCloseGuard = CloseGuard.get();
 
     private long mReceiverPtr;
@@ -49,6 +53,7 @@ public abstract class InputEventReceiver {
 
     // Map from InputEvent sequence numbers to dispatcher sequence numbers.
     private final SparseIntArray mSeqMap = new SparseIntArray();
+    private SparseLongArray mCanceledPalmGestures;
 
     private static native long nativeInit(WeakReference<InputEventReceiver> receiver,
             InputChannel inputChannel, MessageQueue messageQueue);
@@ -273,12 +278,81 @@ public abstract class InputEventReceiver {
         return nativeGetToken(mReceiverPtr);
     }
 
+    /** Whether this receiver needs the raw touch stream for fingerprint capture. */
+    protected boolean receivesPalmGestures() {
+        return false;
+    }
+
     // Called from native code.
     @SuppressWarnings("unused")
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     private void dispatchInputEvent(int seq, InputEvent event) {
         mSeqMap.put(event.getSequenceNumber(), seq);
+        if (event instanceof MotionEvent motion && !receivesPalmGestures()
+                && discardPalmGestureEvent(motion)) {
+            finishInputEvent(event, true);
+            return;
+        }
         onInputEvent(event);
+    }
+
+    private boolean discardPalmGestureEvent(MotionEvent event) {
+        if (!event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN) || !event.isTouchEvent()) {
+            return false;
+        }
+
+        // A pointer lifting in this frame may still carry its previous coordinates.
+        boolean isPalm = false;
+        for (int i = 0; i < event.getPointerCount(); i++) {
+            if (event.getAxisValue(AXIS_SAMSUNG_PALM, i) != 0) {
+                isPalm = true;
+                break;
+            }
+        }
+        if (!isPalm && (mCanceledPalmGestures == null || mCanceledPalmGestures.size() == 0)) {
+            return false;
+        }
+
+        final int action = event.getActionMasked();
+        final int deviceId = event.getDeviceId();
+        final long downTime = event.getDownTimeNanos();
+        final boolean isTerminal = action == MotionEvent.ACTION_UP
+                || action == MotionEvent.ACTION_CANCEL;
+        if (mCanceledPalmGestures != null) {
+            final int index = mCanceledPalmGestures.indexOfKey(deviceId);
+            if (index >= 0) {
+                if (action != MotionEvent.ACTION_DOWN
+                        && mCanceledPalmGestures.valueAt(index) == downTime) {
+                    if (isTerminal) {
+                        mCanceledPalmGestures.removeAt(index);
+                    }
+                    return true;
+                }
+                mCanceledPalmGestures.removeAt(index);
+            }
+        }
+
+        if (action == MotionEvent.ACTION_CANCEL || !isPalm) {
+            return false;
+        }
+        for (int i = 0; i < event.getPointerCount(); i++) {
+            final int tool = event.getToolType(i);
+            if (tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER) {
+                return false;
+            }
+        }
+
+        if (!isTerminal) {
+            if (mCanceledPalmGestures == null) {
+                mCanceledPalmGestures = new SparseLongArray();
+            }
+            mCanceledPalmGestures.put(deviceId, downTime);
+        }
+        if (action == MotionEvent.ACTION_DOWN) {
+            return true;
+        }
+        event.cancel();
+        return false;
     }
 
     /**

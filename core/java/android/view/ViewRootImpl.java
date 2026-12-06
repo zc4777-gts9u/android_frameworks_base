@@ -11462,6 +11462,14 @@ public final class ViewRootImpl implements ViewParent,
         }
 
         @Override
+        protected boolean receivesPalmGestures() {
+            return (mWindowAttributes.privateFlags
+                    & WindowManager.LayoutParams.PRIVATE_FLAG_TRUSTED_OVERLAY) != 0
+                    && (mWindowAttributes.inputFeatures
+                    & WindowManager.LayoutParams.INPUT_FEATURE_RECEIVE_PALM_GESTURES) != 0;
+        }
+
+        @Override
         public void onInputEvent(InputEvent event) {
             processRawInputEvent(event);
         }

@@ -170,7 +170,8 @@ constructor(
                         WindowManager.LayoutParams.PRIVATE_FLAG_EXCLUDE_FROM_SCREEN_MAGNIFICATION
                 // Avoid announcing window title.
                 accessibilityTitle = " "
-                inputFeatures = WindowManager.LayoutParams.INPUT_FEATURE_SPY
+                inputFeatures = WindowManager.LayoutParams.INPUT_FEATURE_SPY or
+                    WindowManager.LayoutParams.INPUT_FEATURE_RECEIVE_PALM_GESTURES
             }
 
     /** If the overlay is currently showing. */
