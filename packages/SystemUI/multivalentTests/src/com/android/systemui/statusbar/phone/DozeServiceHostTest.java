@@ -74,6 +74,7 @@ import org.mockito.MockitoAnnotations;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.concurrent.Executor;
 
 @SmallTest
 @RunWith(AndroidJUnit4.class)
@@ -95,6 +96,7 @@ public class DozeServiceHostTest extends SysuiTestCase {
     @Mock private NotificationWakeUpCoordinator mNotificationWakeUpCoordinator;
     @Mock private NotificationShadeWindowController mNotificationShadeWindowController;
     @Mock private PowerManager mPowerManager;
+    @Mock private Executor mMainExecutor;
     @Mock private WakefulnessLifecycle mWakefullnessLifecycle;
     @Mock private CentralSurfaces mCentralSurfaces;
     @Mock private NotificationShadeWindowViewController mNotificationShadeWindowViewController;
@@ -118,6 +120,7 @@ public class DozeServiceHostTest extends SysuiTestCase {
         MockitoAnnotations.initMocks(this);
         mContextSpy = spy(mContext);
         when(mContextSpy.getDisplay()).thenReturn(mDisplay);
+        when(mContextSpy.getMainExecutor()).thenReturn(mMainExecutor);
 
         mKosmos = new KosmosJavaAdapter(this);
         mDozeServiceHost = new DozeServiceHost(mDozeLog, mPowerManager, mWakefullnessLifecycle,
@@ -184,6 +187,56 @@ public class DozeServiceHostTest extends SysuiTestCase {
         pulseCallbackArgumentCaptor.getValue().onPulseFinished();
         assertFalse(mDozeScrimController.isPulsing());
         verify(mCentralSurfaces).updateScrimController();
+    }
+
+    @Test
+    public void testFinishUdfpsPulse_wakeAndUnlockKeepsPanelOn() {
+        DozeHost.PulseCallback callback = mock(DozeHost.PulseCallback.class);
+        when(mBiometricUnlockController.isWakeAndUnlock()).thenReturn(true);
+
+        finishUdfpsPulse(callback);
+        verify(callback, never()).onPulseFinished();
+
+        when(mPowerManager.isInteractive()).thenReturn(true);
+        runPendingPulseFinish();
+        verify(callback, never()).onPulseFinished();
+    }
+
+    @Test
+    public void testFinishUdfpsPulse_deviceStillAsleepCompletesPulse() {
+        DozeHost.PulseCallback callback = mock(DozeHost.PulseCallback.class);
+        when(mBiometricUnlockController.isWakeAndUnlock()).thenReturn(true);
+
+        finishUdfpsPulse(callback);
+        verify(callback, never()).onPulseFinished();
+
+        runPendingPulseFinish();
+        verify(callback).onPulseFinished();
+    }
+
+    @Test
+    public void testFinishUdfpsPulse_withoutUnlockCompletesImmediately() {
+        DozeHost.PulseCallback callback = mock(DozeHost.PulseCallback.class);
+
+        finishUdfpsPulse(callback);
+
+        verify(callback).onPulseFinished();
+        verify(mMainExecutor, never()).execute(any());
+    }
+
+    private void finishUdfpsPulse(DozeHost.PulseCallback callback) {
+        mDozeServiceHost.pulseWhileDozing(callback, DozeLog.REASON_SENSOR_UDFPS_LONG_PRESS);
+        ArgumentCaptor<DozeHost.PulseCallback> captor =
+                ArgumentCaptor.forClass(DozeHost.PulseCallback.class);
+        verify(mDozeScrimController).pulse(
+                captor.capture(), eq(DozeLog.REASON_SENSOR_UDFPS_LONG_PRESS));
+        captor.getValue().onPulseFinished();
+    }
+
+    private void runPendingPulseFinish() {
+        ArgumentCaptor<Runnable> captor = ArgumentCaptor.forClass(Runnable.class);
+        verify(mMainExecutor).execute(captor.capture());
+        captor.getValue().run();
     }
 
     @Test

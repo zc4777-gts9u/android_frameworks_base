@@ -334,7 +334,20 @@ public final class DozeServiceHost implements DozeHost {
             @Override
             public void onPulseFinished() {
                 mPulsing = false;
-                callback.onPulseFinished(); // requestState(DozeMachine.State.DOZE_PULSE_DONE)
+                if ((reason == DozeLog.REASON_SENSOR_UDFPS_LONG_PRESS
+                        || reason == DozeLog.PULSE_REASON_FINGERPRINT_PULSE_SHOW_AUTH_UI)
+                        && mBiometricUnlockControllerLazy.get().isWakeAndUnlock()) {
+                    // The biometric controller wakes the device after notifying SystemUI. Let
+                    // that call finish before Doze can return the panel to its screen-off state.
+                    mContext.getMainExecutor().execute(() -> {
+                        if (!mPowerManager.isInteractive()) {
+                            callback.onPulseFinished();
+                        }
+                        // A successful wake finishes Doze via DozeService.onDreamingStopped().
+                    });
+                } else {
+                    callback.onPulseFinished();
+                }
                 mCentralSurfaces.updateNotificationPanelTouchState();
                 if (mScrimController != null) {
                     mScrimController.setWakeLockScreenSensorActive(false);
