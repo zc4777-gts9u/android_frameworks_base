@@ -210,31 +210,59 @@ class LightRevealScrimInteractorTest : SysuiTestCase() {
         }
 
     @Test
-    fun powerButtonReveal_reversesImmediatelyWhileScreenIsTurningOff() =
+    fun powerButtonReveal_coversLockscreenAcrossAnInterruptedSleepAnimation() =
+        kosmos.testScope.runTest {
+            val coversLockscreen by collectValues(underTest.coversLockscreenContent)
+            fakeLightRevealScrimRepository.waitForScreenOnBeforePowerButtonReveal = true
+            Mockito.doNothing()
+                .`when`(fakeLightRevealScrimRepository)
+                .startRevealAmountAnimator(reveal = true, duration = DEFAULT_REVEAL_DURATION)
+            Mockito.doNothing()
+                .`when`(fakeLightRevealScrimRepository)
+                .startRevealAmountAnimator(reveal = false, duration = DEFAULT_REVEAL_DURATION)
+            fakePowerRepository.setScreenPowerState(ScreenPowerState.SCREEN_ON)
+            fakeLightRevealScrimRepository.setRevealAmount(1f)
+            runCurrent()
+
+            updateWakefulness(goToSleepReason = WakeSleepReason.POWER_BUTTON)
+            fakeKeyguardTransitionRepository.sendTransitionStep(
+                TransitionStep(
+                    from = KeyguardState.LOCKSCREEN,
+                    to = KeyguardState.DOZING,
+                    transitionState = TransitionState.STARTED,
+                )
+            )
+            runCurrent()
+            fakeLightRevealScrimRepository.setRevealAmount(0.3f)
+            runCurrent()
+            assertThat(coversLockscreen).containsExactly(false, true).inOrder()
+
+            startPowerButtonWake(ScreenPowerState.SCREEN_TURNING_OFF)
+            runCurrent()
+            Mockito.verify(fakeLightRevealScrimRepository)
+                .startRevealAmountAnimator(reveal = true, duration = DEFAULT_REVEAL_DURATION)
+
+            fakePowerRepository.setScreenPowerState(ScreenPowerState.SCREEN_ON)
+            fakeLightRevealScrimRepository.setRevealAmount(0.6f)
+            runCurrent()
+            assertThat(coversLockscreen).containsExactly(false, true).inOrder()
+
+            fakeLightRevealScrimRepository.setRevealAmount(1f)
+            runCurrent()
+            assertThat(coversLockscreen).containsExactly(false, true, false).inOrder()
+        }
+
+    @Test
+    fun powerButtonReveal_sleepCancelsPendingReveal() =
         kosmos.testScope.runTest {
             val coversLockscreen by collectLastValue(underTest.coversLockscreenContent)
             fakeLightRevealScrimRepository.waitForScreenOnBeforePowerButtonReveal = true
             runCurrent()
             fakeLightRevealScrimRepository.revealAnimatorRequests.clear()
 
-            startPowerButtonWake(ScreenPowerState.SCREEN_TURNING_OFF)
-            runCurrent()
-            assertThat(coversLockscreen).isFalse()
-            assertThat(fakeLightRevealScrimRepository.revealAnimatorRequests)
-                .containsExactly(
-                    RevealAnimatorRequest(reveal = true, duration = DEFAULT_REVEAL_DURATION)
-                )
-        }
-
-    @Test
-    fun powerButtonReveal_sleepCancelsPendingReveal() =
-        kosmos.testScope.runTest {
-            fakeLightRevealScrimRepository.waitForScreenOnBeforePowerButtonReveal = true
-            runCurrent()
-            fakeLightRevealScrimRepository.revealAnimatorRequests.clear()
-
             startPowerButtonWake(ScreenPowerState.SCREEN_TURNING_ON)
             runCurrent()
+            assertThat(coversLockscreen).isTrue()
             assertThat(fakeLightRevealScrimRepository.revealAnimatorRequests).isEmpty()
 
             updateWakefulness(goToSleepReason = WakeSleepReason.POWER_BUTTON)
@@ -252,6 +280,7 @@ class LightRevealScrimInteractorTest : SysuiTestCase() {
                 .containsExactly(
                     RevealAnimatorRequest(reveal = false, duration = DEFAULT_REVEAL_DURATION)
                 )
+            assertThat(coversLockscreen).isFalse()
         }
 
     @Test

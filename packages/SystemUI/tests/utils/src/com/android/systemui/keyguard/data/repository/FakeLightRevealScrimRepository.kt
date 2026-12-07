@@ -35,6 +35,10 @@ class FakeLightRevealScrimRepository : LightRevealScrimRepository {
     private val _revealAmount: MutableStateFlow<Float> = MutableStateFlow(0.0f)
     override val revealAmount: Flow<Float> = _revealAmount
 
+    fun setRevealAmount(amount: Float) {
+        _revealAmount.value = amount
+    }
+
     val revealAnimatorRequests: MutableList<RevealAnimatorRequest> = arrayListOf()
 
     override val isAnimating: Boolean

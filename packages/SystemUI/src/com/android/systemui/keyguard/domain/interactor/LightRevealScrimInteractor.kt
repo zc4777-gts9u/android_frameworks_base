@@ -64,8 +64,14 @@ constructor(
     @Background backgroundDispatcher: CoroutineDispatcher,
     private val minModeManagerOptional: Optional<MinModeManager>,
 ) {
+    private enum class LockscreenCover {
+        NONE,
+        WHILE_DIMMING,
+        UNTIL_REVEALED,
+    }
+
     private val minModeManager = minModeManagerOptional.orElse(null)
-    private val coverLockscreenForPowerButtonWake = MutableStateFlow(false)
+    private val powerButtonLockscreenCover = MutableStateFlow(LockscreenCover.NONE)
 
     init {
         listenForStartedKeyguardTransitionStep()
@@ -89,19 +95,34 @@ constructor(
                     }
 
                 val reveal = willBeRevealedInState(it.to)
+                val power = powerInteractor.get()
                 val reason = WakeSleepReason.POWER_BUTTON
-                val waitForScreenOn =
-                    reveal &&
-                        repository.waitForScreenOnBeforePowerButtonReveal &&
-                        !screenIsShowingContent() &&
-                        powerInteractor.get().detailedWakefulness.value.isAwakeFrom(reason)
-                coverLockscreenForPowerButtonWake.value = waitForScreenOn
+                val screenState = power.screenPowerState.value
+                val wakefulness = power.detailedWakefulness.value
+                val synchronizeLockscreen = repository.waitForScreenOnBeforePowerButtonReveal
+                val isPowerButtonReveal =
+                    reveal && synchronizeLockscreen && wakefulness.isAwakeFrom(reason)
+                val waitForScreenOn = isPowerButtonReveal && !screenIsShowingContent(screenState)
+
+                // Cover the foreground as soon as the lockscreen starts dimming, so a wake
+                // that reverses the animation keeps it under the same scrim.
+                powerButtonLockscreenCover.value =
+                    when {
+                        isPowerButtonReveal &&
+                            (screenState != ScreenPowerState.SCREEN_ON ||
+                                !willBeRevealedInState(it.from)) -> LockscreenCover.UNTIL_REVEALED
+                        synchronizeLockscreen &&
+                            wakefulness.isAsleepFrom(reason) &&
+                            willBeRevealedInState(it.from) &&
+                            (it.to == KeyguardState.DOZING || it.to == KeyguardState.OFF) ->
+                            LockscreenCover.WHILE_DIMMING
+                        else -> LockscreenCover.NONE
+                    }
                 if (waitForScreenOn) {
-                    val power = powerInteractor.get()
-                    // Cover the lockscreen while the physical display powers on.
+                    // Wait while the physical display powers on.
                     power.screenPowerState.first { it == ScreenPowerState.SCREEN_ON }
                     if (!power.detailedWakefulness.value.isAwakeFrom(reason)) {
-                        coverLockscreenForPowerButtonWake.value = false
+                        powerButtonLockscreenCover.value = LockscreenCover.NONE
                         return@collectLatest
                     }
                 }
@@ -171,14 +192,19 @@ constructor(
 
     /** The wallpaper and lockscreen foreground should be revealed in the same frame. */
     val coversLockscreenContent: Flow<Boolean> =
-        combine(coverLockscreenForPowerButtonWake, revealAmount) { cover, amount ->
-                cover && amount < 1f
+        combine(powerButtonLockscreenCover, revealAmount) { cover, amount ->
+                when (cover) {
+                    LockscreenCover.NONE -> false
+                    // Give doze and fingerprint pulses their normal layer order once fully dark.
+                    LockscreenCover.WHILE_DIMMING -> amount > 0f && amount < 1f
+                    LockscreenCover.UNTIL_REVEALED -> amount < 1f
+                }
             }
             .distinctUntilChanged()
 
-    private fun screenIsShowingContent() =
-        powerInteractor.get().screenPowerState.value != ScreenPowerState.SCREEN_OFF &&
-            powerInteractor.get().screenPowerState.value != ScreenPowerState.SCREEN_TURNING_ON
+    private fun screenIsShowingContent(
+        state: ScreenPowerState = powerInteractor.get().screenPowerState.value
+    ) = state != ScreenPowerState.SCREEN_OFF && state != ScreenPowerState.SCREEN_TURNING_ON
 
     val isAnimating: Boolean
         get() = repository.isAnimating
