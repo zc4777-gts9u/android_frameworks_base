@@ -19,14 +19,21 @@ package com.android.keyguard.mediator
 import android.annotation.BinderThread
 import android.os.Handler
 import android.os.Trace
+import android.util.Log
+import android.view.ViewTreeObserver
+import com.android.internal.policy.IKeyguardService.SCREEN_TURNING_ON_REASON_INTERRUPTED_SCREEN_OFF
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Main
+import com.android.systemui.keyguard.domain.interactor.LightRevealScrimInteractor
 import com.android.systemui.shade.display.EnsureWallpaperDrawnOnDisplaySwitch
 import com.android.systemui.shade.display.PendingDisplayChangeController
+import com.android.systemui.statusbar.LightRevealScrim
 import com.android.systemui.unfold.SysUIUnfoldComponent
 import com.android.systemui.util.concurrency.PendingTasksContainer
 import com.android.systemui.util.kotlin.getOrNull
+import dagger.Lazy
 import java.util.Optional
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 
 /**
@@ -41,14 +48,16 @@ class ScreenOnCoordinator
 constructor(
     unfoldComponent: Optional<SysUIUnfoldComponent>,
     @Main private val mainHandler: Handler,
-    private val pendingDisplayChangeController: PendingDisplayChangeController
+    private val pendingDisplayChangeController: PendingDisplayChangeController,
+    private val lightRevealScrim: Lazy<LightRevealScrim>,
+    private val lightRevealScrimInteractor: Lazy<LightRevealScrimInteractor>,
 ) {
 
     private val foldAodAnimationController =
         unfoldComponent.map(SysUIUnfoldComponent::getFoldAodAnimationController).getOrNull()
     private val fullScreenLightRevealAnimations =
         unfoldComponent.map(SysUIUnfoldComponent::getFullScreenLightRevealAnimations).getOrNull()
-    private val pendingTasks = PendingTasksContainer()
+    private val screenOnGeneration = AtomicInteger()
 
     /**
      * When turning on, registers tasks that may need to run before invoking [onDrawn]. This is
@@ -58,7 +67,19 @@ constructor(
     fun onScreenTurningOn(reason: Int, onDrawn: Runnable) {
         Trace.beginSection("ScreenOnCoordinator#onScreenTurningOn")
 
-        pendingTasks.reset()
+        val generation = screenOnGeneration.incrementAndGet()
+        val pendingTasks = PendingTasksContainer()
+
+        if (reason == SCREEN_TURNING_ON_REASON_INTERRUPTED_SCREEN_OFF) {
+            val task = pendingTasks.registerTask("black-reveal-frame")
+            mainHandler.post {
+                if (screenOnGeneration.get() == generation) {
+                    waitForBlackRevealFrame(task::run)
+                } else {
+                    task.run()
+                }
+            }
+        }
 
         foldAodAnimationController?.onScreenTurningOn(pendingTasks.registerTask("fold-to-aod"))
         fullScreenLightRevealAnimations?.forEach {
@@ -72,9 +93,59 @@ constructor(
 
         pendingTasks.onTasksComplete {
             // called by whatever thread completes the last task registered.
-            onDrawn.run()
+            if (screenOnGeneration.get() == generation) onDrawn.run()
         }
         Trace.endSection()
+    }
+
+    private fun waitForBlackRevealFrame(onReady: () -> Unit) {
+        val scrim = lightRevealScrim.get()
+        val observer = scrim.viewTreeObserver
+        if (!scrim.isAttachedToWindow || !observer.isAlive) {
+            onReady()
+            return
+        }
+
+        val waiter =
+            object : ViewTreeObserver.OnPreDrawListener, Runnable {
+                private var finished = false
+
+                override fun onPreDraw(): Boolean {
+                    if (scrim.isShown && scrim.isScrimOpaque && scrim.translationZ > 0f) {
+                        observer.removeOnPreDrawListener(this)
+                        if (scrim.isHardwareAccelerated) {
+                            observer.registerFrameCommitCallback(this)
+                        } else {
+                            mainHandler.post(this)
+                        }
+                    }
+                    return true
+                }
+
+                override fun run() {
+                    if (finished) return
+                    finished = true
+                    mainHandler.removeCallbacksAndMessages(this)
+                    if (observer.isAlive) {
+                        observer.removeOnPreDrawListener(this)
+                        observer.unregisterFrameCommitCallback(this)
+                    }
+                    onReady()
+                }
+            }
+
+        // The window can become hidden or detach before it draws.
+        mainHandler.postDelayed(
+            {
+                Log.w(TAG, "Timed out waiting for the black reveal frame")
+                waiter.run()
+            },
+            waiter,
+            BLACK_FRAME_TIMEOUT_MILLIS,
+        )
+        observer.addOnPreDrawListener(waiter)
+        lightRevealScrimInteractor.get().prepareBlackFrameForScreenOn()
+        scrim.invalidate()
     }
 
     /**
@@ -88,6 +159,11 @@ constructor(
 
     @BinderThread
     fun onScreenTurnedOff() {
-        pendingTasks.reset()
+        screenOnGeneration.incrementAndGet()
+    }
+
+    private companion object {
+        const val TAG = "ScreenOnCoordinator"
+        const val BLACK_FRAME_TIMEOUT_MILLIS = 200L
     }
 }

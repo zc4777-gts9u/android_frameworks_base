@@ -17,7 +17,9 @@
 package com.android.systemui.keyguard.domain.interactor
 
 import com.android.keyguard.logging.scrimLogger
+import com.android.systemui.display.data.repository.displayRepository
 import com.android.systemui.keyguard.data.lightRevealScrimRepository
+import com.android.systemui.keyguard.data.repository.keyguardRepository
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.applicationCoroutineScope
 import com.android.systemui.minmode.fakeMinModeManager
@@ -34,6 +36,8 @@ val Kosmos.lightRevealScrimInteractor by
             scrimLogger,
             { powerInteractor },
             backgroundDispatcher = testDispatcher,
-            Optional.of(fakeMinModeManager),
+            minModeManagerOptional = Optional.of(fakeMinModeManager),
+            displayRepository = displayRepository,
+            keyguardRepository = keyguardRepository,
         )
     }

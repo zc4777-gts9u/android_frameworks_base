@@ -2545,6 +2545,56 @@ public final class DisplayPowerControllerTest {
         verify(mHolder.displayPowerState).prepareColorFade(any(), anyInt());
     }
 
+    @Test
+    public void testInterruptedUnlockedScreenOff_waitsForScreenOnWithoutPoweringOff() {
+        mContext.getOrCreateTestableResources().addOverride(
+                com.android.internal.R.bool.config_waitForKeyguardOnInterruptedScreenOff, true);
+        mHolder = createDisplayPowerController(DISPLAY_ID, UNIQUE_ID);
+
+        float[] colorFadeLevel = {1.0f};
+        when(mHolder.displayPowerState.getScreenState()).thenReturn(Display.STATE_ON);
+        when(mHolder.displayPowerState.getColorFadeLevel()).thenAnswer(
+                invocation -> colorFadeLevel[0]);
+        when(mHolder.displayPowerState.prepareColorFade(any(), anyInt())).thenReturn(true);
+        when(mHolder.displayPowerState.waitUntilClean(any())).thenReturn(true);
+        doAnswer(invocation -> {
+            colorFadeLevel[0] = invocation.getArgument(0);
+            return null;
+        }).when(mHolder.displayPowerState).setColorFadeLevel(anyFloat());
+
+        DisplayPowerRequest dpr = new DisplayPowerRequest();
+        dpr.policy = DisplayPowerRequest.POLICY_BRIGHT;
+        mHolder.dpc.requestPowerState(dpr, /* waitForNegativeProximity= */ false);
+        advanceTime(1);
+
+        dpr.policy = DisplayPowerRequest.POLICY_OFF;
+        mHolder.dpc.requestPowerState(dpr, /* waitForNegativeProximity= */ false);
+        advanceTime(1);
+        verify(mHolder.displayPowerState).prepareColorFade(any(), anyInt());
+        clearInvocations(mWindowManagerPolicyMock, mHolder.displayPowerState);
+
+        dpr.policy = DisplayPowerRequest.POLICY_BRIGHT;
+        dpr.policyReason = Display.STATE_REASON_KEY;
+        mHolder.dpc.requestPowerState(dpr, /* waitForNegativeProximity= */ false);
+        advanceTime(1);
+
+        ArgumentCaptor<WindowManagerPolicy.ScreenOnListener> onListener =
+                ArgumentCaptor.forClass(WindowManagerPolicy.ScreenOnListener.class);
+        InOrder policyOrder = inOrder(mWindowManagerPolicyMock);
+        policyOrder.verify(mWindowManagerPolicyMock).screenTurningOff(eq(DISPLAY_ID), any());
+        policyOrder.verify(mWindowManagerPolicyMock).screenTurnedOff(eq(DISPLAY_ID), anyBoolean());
+        policyOrder.verify(mWindowManagerPolicyMock).screenTurningOnWithRevealScrim(
+                eq(DISPLAY_ID), onListener.capture());
+        verify(mHolder.displayPowerState, never()).setScreenState(eq(Display.STATE_OFF), anyInt());
+        verify(mHolder.displayPowerState, never()).dismissColorFade();
+        assertEquals(0.0f, colorFadeLevel[0], 0.0f);
+
+        onListener.getValue().onScreenOn();
+        advanceTime(1);
+        verify(mHolder.displayPowerState, atLeastOnce()).dismissColorFade();
+        assertEquals(1.0f, colorFadeLevel[0], 0.0f);
+    }
+
     /**
      * Creates a mock and registers it to {@link LocalServices}.
      */

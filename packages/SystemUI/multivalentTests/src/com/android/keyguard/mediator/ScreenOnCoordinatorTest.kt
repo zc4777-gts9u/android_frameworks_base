@@ -19,12 +19,16 @@ package com.android.keyguard.mediator
 import android.os.Looper
 import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
+import android.view.ViewTreeObserver
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
+import com.android.internal.policy.IKeyguardService.SCREEN_TURNING_ON_REASON_INTERRUPTED_SCREEN_OFF
 import com.android.internal.policy.IKeyguardService.SCREEN_TURNING_ON_REASON_UNKNOWN
 import com.android.window.flags.Flags as WindowFlags
 import com.android.systemui.SysuiTestCase
+import com.android.systemui.keyguard.domain.interactor.LightRevealScrimInteractor
 import com.android.systemui.shade.display.PendingDisplayChangeController
+import com.android.systemui.statusbar.LightRevealScrim
 import com.android.systemui.unfold.FoldAodAnimationController
 import com.android.systemui.unfold.FullscreenLightRevealAnimation
 import com.android.systemui.unfold.SysUIUnfoldComponent
@@ -38,6 +42,7 @@ import org.mockito.ArgumentCaptor
 import org.mockito.Captor
 import org.mockito.Mock
 import org.mockito.Mockito.anyInt
+import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
@@ -65,6 +70,12 @@ class ScreenOnCoordinatorTest : SysuiTestCase() {
 
     @Mock
     private lateinit var pendingDisplayChangeController: PendingDisplayChangeController
+
+    @Mock
+    private lateinit var lightRevealScrim: LightRevealScrim
+
+    @Mock
+    private lateinit var lightRevealScrimInteractor: LightRevealScrimInteractor
 
     @Captor
     private lateinit var readyCaptor: ArgumentCaptor<Runnable>
@@ -189,11 +200,43 @@ class ScreenOnCoordinatorTest : SysuiTestCase() {
         verify(runnable).run()
     }
 
+    @DisableFlags(WindowFlags.FLAG_ENSURE_WALLPAPER_DRAWN_ON_DISPLAY_SWITCH)
+    @Test
+    fun interruptedScreenOff_waitsForAnOpaqueScrimFrameToCommit() {
+        screenOnCoordinator = createScreenOnCoordinator(unfoldComponent = Optional.empty())
+        val observer = mock(ViewTreeObserver::class.java)
+        `when`(observer.isAlive).thenReturn(true)
+        `when`(lightRevealScrim.viewTreeObserver).thenReturn(observer)
+        `when`(lightRevealScrim.isAttachedToWindow).thenReturn(true)
+        `when`(lightRevealScrim.isShown).thenReturn(true)
+        `when`(lightRevealScrim.isHardwareAccelerated).thenReturn(true)
+        `when`(lightRevealScrim.translationZ).thenReturn(1f)
+        `when`(lightRevealScrim.isScrimOpaque).thenReturn(false)
+
+        screenOnCoordinator.onScreenTurningOn(SCREEN_TURNING_ON_REASON_INTERRUPTED_SCREEN_OFF, runnable)
+        waitHandlerIdle()
+        verify(lightRevealScrimInteractor).prepareBlackFrameForScreenOn()
+        val preDraw = ArgumentCaptor.forClass(ViewTreeObserver.OnPreDrawListener::class.java)
+        verify(observer).addOnPreDrawListener(capture(preDraw))
+        preDraw.value.onPreDraw()
+        verify(runnable, never()).run()
+
+        `when`(lightRevealScrim.isScrimOpaque).thenReturn(true)
+        preDraw.value.onPreDraw()
+        verify(observer).registerFrameCommitCallback(capture(readyCaptor))
+        verify(runnable, never()).run()
+
+        readyCaptor.value.run()
+        verify(runnable).run()
+    }
+
     private fun createScreenOnCoordinator(unfoldComponent: Optional<SysUIUnfoldComponent>): ScreenOnCoordinator =
         ScreenOnCoordinator(
             unfoldComponent,
             testHandler,
             pendingDisplayChangeController,
+            { lightRevealScrim },
+            { lightRevealScrimInteractor },
         )
 
     private fun onUnfoldOverlayReady() {

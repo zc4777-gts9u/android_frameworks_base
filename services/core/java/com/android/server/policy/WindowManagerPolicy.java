@@ -868,6 +868,11 @@ public interface WindowManagerPolicy extends WindowManagerPolicyConstants {
      */
     public void screenTurningOn(int displayId, ScreenOnListener screenOnListener);
 
+    /** Turns on the screen and asks keyguard to draw a black reveal frame first. */
+    default void screenTurningOnWithRevealScrim(int displayId, ScreenOnListener screenOnListener) {
+        screenTurningOn(displayId, screenOnListener);
+    }
+
     /**
      * Called when the display has actually turned on, i.e. the display power state has been set to
      * ON and the screen is unblocked.

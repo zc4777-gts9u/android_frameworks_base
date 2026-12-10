@@ -95,6 +95,7 @@ import static android.view.contentprotection.flags.Flags.createAccessibilityOver
 
 import static com.android.hardware.input.Flags.useEventDisplayIdForKeyWakeup;
 import static com.android.internal.policy.IKeyguardService.SCREEN_TURNING_ON_REASON_DISPLAY_SWITCH;
+import static com.android.internal.policy.IKeyguardService.SCREEN_TURNING_ON_REASON_INTERRUPTED_SCREEN_OFF;
 import static com.android.internal.policy.IKeyguardService.SCREEN_TURNING_ON_REASON_UNKNOWN;
 import static com.android.server.policy.Flags.wearKeyguardDrawnTimeoutOnBootConfig;
 import static com.android.server.policy.Flags.brightnessDialogOverrideToast;
@@ -6438,6 +6439,17 @@ public class PhoneWindowManager implements WindowManagerPolicy {
     // Called on the DisplayManager's DisplayPowerController thread.
     @Override
     public void screenTurningOn(int displayId, final ScreenOnListener screenOnListener) {
+        screenTurningOn(displayId, screenOnListener, SCREEN_TURNING_ON_REASON_UNKNOWN);
+    }
+
+    @Override
+    public void screenTurningOnWithRevealScrim(int displayId, ScreenOnListener screenOnListener) {
+        screenTurningOn(displayId, screenOnListener,
+                SCREEN_TURNING_ON_REASON_INTERRUPTED_SCREEN_OFF);
+    }
+
+    private void screenTurningOn(int displayId, ScreenOnListener screenOnListener,
+            int screenOnReason) {
         if (DEBUG_WAKEUP) Slog.i(TAG, "Display " + displayId + " turning on...");
 
         reportScreenTurningOnToWallpaper(displayId);
@@ -6454,7 +6466,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                             getKeyguardDrawnTimeout());
                     final int reason = mDefaultDisplayPolicy.isDisplaySwitching()
                             ? SCREEN_TURNING_ON_REASON_DISPLAY_SWITCH
-                            : SCREEN_TURNING_ON_REASON_UNKNOWN;
+                            : screenOnReason;
                     mKeyguardDelegate.onScreenTurningOn(reason);
                 } else {
                     if (DEBUG_WAKEUP) Slog.d(TAG,

@@ -15,16 +15,20 @@
  */
 package com.android.systemui.keyguard.domain.interactor
 
+import androidx.annotation.MainThread
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.keyguard.logging.ScrimLogger
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Background
+import com.android.systemui.display.data.repository.DisplayRepository
 import com.android.systemui.keyguard.data.repository.DEFAULT_REVEAL_DURATION
 import com.android.systemui.keyguard.data.repository.MINMODE_REVEAL_DURATION
+import com.android.systemui.keyguard.data.repository.KeyguardRepository
 import com.android.systemui.keyguard.data.repository.LightRevealScrimRepository
 import com.android.systemui.keyguard.shared.model.Edge
 import com.android.systemui.keyguard.shared.model.KeyguardState
+import com.android.systemui.keyguard.shared.model.isPulsing
 import com.android.systemui.minmode.MinModeManager
 import com.android.systemui.power.domain.interactor.PowerInteractor
 import com.android.systemui.power.shared.model.ScreenPowerState
@@ -62,7 +66,9 @@ constructor(
     private val scrimLogger: ScrimLogger,
     private val powerInteractor: Lazy<PowerInteractor>,
     @Background backgroundDispatcher: CoroutineDispatcher,
-    private val minModeManagerOptional: Optional<MinModeManager>,
+    minModeManagerOptional: Optional<MinModeManager>,
+    displayRepository: DisplayRepository,
+    keyguardRepository: KeyguardRepository,
 ) {
     private enum class LockscreenCover {
         NONE,
@@ -72,6 +78,14 @@ constructor(
 
     private val minModeManager = minModeManagerOptional.orElse(null)
     private val powerButtonLockscreenCover = MutableStateFlow(LockscreenCover.NONE)
+
+    // Observe display state across wakes so a new sleep does not reuse the last OFF value.
+    private val canLowerSleepScrim =
+        combine(displayRepository.defaultDisplayOff, keyguardRepository.dozeTransitionModel) {
+                displayOff, doze ->
+                displayOff || doze.to.isPulsing()
+            }
+            .stateIn(scope, SharingStarted.Eagerly, false)
 
     init {
         listenForStartedKeyguardTransitionStep()
@@ -102,11 +116,17 @@ constructor(
                 val synchronizeLockscreen = repository.waitForScreenOnBeforePowerButtonReveal
                 val isPowerButtonReveal =
                     reveal && synchronizeLockscreen && wakefulness.isAwakeFrom(reason)
-                val waitForScreenOn = isPowerButtonReveal && !screenIsShowingContent(screenState)
+                val interruptedScreenOff =
+                    powerButtonLockscreenCover.value == LockscreenCover.WHILE_DIMMING
+                val waitForScreenOn =
+                    isPowerButtonReveal &&
+                        (!screenIsShowingContent(screenState) ||
+                            (interruptedScreenOff &&
+                                screenState == ScreenPowerState.SCREEN_TURNING_OFF))
 
                 // Cover the foreground as soon as the lockscreen starts dimming, so a wake
                 // that reverses the animation keeps it under the same scrim.
-                powerButtonLockscreenCover.value =
+                val cover =
                     when {
                         isPowerButtonReveal &&
                             (screenState != ScreenPowerState.SCREEN_ON ||
@@ -118,7 +138,13 @@ constructor(
                             LockscreenCover.WHILE_DIMMING
                         else -> LockscreenCover.NONE
                     }
+                powerButtonLockscreenCover.value = cover
+
                 if (waitForScreenOn) {
+                    // The display can have reached black before the SystemUI fade ends.
+                    if (interruptedScreenOff) {
+                        repository.finishHiding()
+                    }
                     // Wait while the physical display powers on.
                     power.screenPowerState.first { it == ScreenPowerState.SCREEN_ON }
                     if (!power.detailedWakefulness.value.isAwakeFrom(reason)) {
@@ -128,8 +154,28 @@ constructor(
                 }
 
                 repository.startRevealAmountAnimator(reveal, duration = animationDuration)
+                if (cover == LockscreenCover.WHILE_DIMMING) {
+                    // Finish the fade when the display goes dark or an actual doze pulse starts.
+                    combine(power.screenPowerState, canLowerSleepScrim) { state, canLower ->
+                            state != ScreenPowerState.SCREEN_ON || canLower
+                        }
+                        .first { it }
+                    repository.finishHiding()
+
+                    // Policy can report SCREEN_OFF even when a wake interrupts the power-off.
+                    // Keep the foreground covered until the display turns off or doze shows a pulse.
+                    canLowerSleepScrim.first { it }
+                    powerButtonLockscreenCover.value = LockscreenCover.NONE
+                }
             }
         }
+    }
+
+    @MainThread
+    fun prepareBlackFrameForScreenOn() {
+        powerButtonLockscreenCover.value = LockscreenCover.UNTIL_REVEALED
+        repository.startRevealAmountAnimator(reveal = false, duration = 0L)
+        repository.finishHiding()
     }
 
     private val isLastSleepDueToFold: Boolean
@@ -195,8 +241,7 @@ constructor(
         combine(powerButtonLockscreenCover, revealAmount) { cover, amount ->
                 when (cover) {
                     LockscreenCover.NONE -> false
-                    // Give doze and fingerprint pulses their normal layer order once fully dark.
-                    LockscreenCover.WHILE_DIMMING -> amount > 0f && amount < 1f
+                    LockscreenCover.WHILE_DIMMING,
                     LockscreenCover.UNTIL_REVEALED -> amount < 1f
                 }
             }

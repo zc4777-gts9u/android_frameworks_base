@@ -110,6 +110,9 @@ oneway interface IKeyguardService {
      */
     const int SCREEN_TURNING_ON_REASON_DISPLAY_SWITCH = 1;
 
+    /** A wake key interrupted an unlocked screen-off fade. Keep it black through handoff. */
+    const int SCREEN_TURNING_ON_REASON_INTERRUPTED_SCREEN_OFF = 2;
+
     /**
      * Called when the device screen has started turning on.
      *

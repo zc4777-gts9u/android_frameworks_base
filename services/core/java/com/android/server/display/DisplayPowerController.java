@@ -267,6 +267,7 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
 
     // Whether or not the color fade on screen on / off is enabled.
     private final boolean mColorFadeEnabled;
+    private final boolean mWaitForKeyguardOnInterruptedScreenOff;
 
     @GuardedBy("mCachedBrightnessInfo")
     private final CachedBrightnessInfo mCachedBrightnessInfo = new CachedBrightnessInfo();
@@ -343,6 +344,7 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
     // This allows us to recover more gracefully from situations where we abort
     // turning off the screen.
     private boolean mPendingScreenOff;
+    private boolean mScreenOffFadeStartedUnlocked;
 
     // The elapsed real time when the screen on was blocked.
     private long mScreenOnBlockStartRealTime;
@@ -657,6 +659,9 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
                   com.android.internal.R.bool.config_displayColorFadeDisabled);
         mColorFadeFadesConfig = resources.getBoolean(
                 R.bool.config_animateScreenLights);
+        mWaitForKeyguardOnInterruptedScreenOff = mColorFadeEnabled
+                && mDisplayId == Display.DEFAULT_DISPLAY
+                && resources.getBoolean(R.bool.config_waitForKeyguardOnInterruptedScreenOff);
 
         mDisplayBlanksAfterDozeConfig = resources.getBoolean(
                 R.bool.config_displayBlanksAfterDoze);
@@ -2098,6 +2103,11 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
     }
 
     private boolean setScreenState(int state, @Display.StateReason int reason, boolean reportOnly) {
+        return setScreenState(state, reason, reportOnly, false /* waitForRevealScrim */);
+    }
+
+    private boolean setScreenState(int state, @Display.StateReason int reason, boolean reportOnly,
+            boolean waitForRevealScrim) {
         final boolean isOff = (state == Display.STATE_OFF);
         final boolean isOn = (state == Display.STATE_ON);
         final boolean changed = mPowerState.getScreenState() != state;
@@ -2178,7 +2188,12 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
             } else {
                 unblockScreenOn();
             }
-            mWindowManagerPolicy.screenTurningOn(mDisplayId, mPendingScreenOnUnblocker);
+            if (waitForRevealScrim) {
+                mWindowManagerPolicy.screenTurningOnWithRevealScrim(
+                        mDisplayId, mPendingScreenOnUnblocker);
+            } else {
+                mWindowManagerPolicy.screenTurningOn(mDisplayId, mPendingScreenOnUnblocker);
+            }
             Slog.i(TAG, "Window Manager Policy screenTurningOn complete");
         }
 
@@ -2258,6 +2273,22 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
 
     private void animateScreenStateChange(
             int target, @Display.StateReason int reason, boolean performScreenOffTransition) {
+        final boolean interruptedUnlockedScreenOff =
+                target == Display.STATE_ON && reason == Display.STATE_REASON_KEY
+                        && mPendingScreenOff && mScreenOffFadeStartedUnlocked
+                        && mPowerState.getScreenState() == Display.STATE_ON
+                        && mReportedScreenStateToPolicy == REPORTED_TO_POLICY_SCREEN_ON;
+        if (interruptedUnlockedScreenOff) {
+            // Keep ColorFade black until the usual screen-on callback. Without reporting off,
+            // the still-on display would uncover the window before keyguard finishes drawing.
+            if (mColorFadeOffAnimator.isStarted()) {
+                mColorFadeOffAnimator.end();
+            }
+            mPowerState.setColorFadeLevel(0.0f);
+            mPendingScreenOff = false;
+            setScreenState(Display.STATE_OFF, reason, true /* reportOnly */);
+        }
+
         // If there is already an animation in progress, don't interfere with it.
         if (mColorFadeEnabled && mColorFadeOffAnimator.isStarted()) {
             if (target != Display.STATE_ON) {
@@ -2308,7 +2339,8 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
             // Want screen on.  The contents of the screen may not yet
             // be visible if the color fade has not been dismissed because
             // its last frame of animation is solid black.
-            if (!setScreenState(Display.STATE_ON, reason)) {
+            if (!setScreenState(Display.STATE_ON, reason, false /* reportOnly */,
+                    interruptedUnlockedScreenOff)) {
                 return; // screen on blocked
             }
             mPowerState.setColorFadeLevel(1.0f);
@@ -2376,6 +2408,7 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
         } else {
             // Want screen off.
             mPendingScreenOff = true;
+            mScreenOffFadeStartedUnlocked = false;
             if (!mColorFadeEnabled) {
                 mPowerState.setColorFadeLevel(0.0f);
             }
@@ -2391,7 +2424,9 @@ final class DisplayPowerController implements AutomaticBrightnessController.Call
                     mColorFadeFadesConfig
                             ? ColorFade.MODE_FADE : ColorFade.MODE_COOL_DOWN)
                     && mPowerState.getScreenState() != Display.STATE_OFF) {
-                // Perform the screen off animation.
+                // Record the state before keyguard can become visible during the fade.
+                mScreenOffFadeStartedUnlocked = mWaitForKeyguardOnInterruptedScreenOff
+                        && !mWindowManagerPolicy.isKeyguardShowing();
                 mColorFadeOffAnimator.start();
             } else {
                 // Skip the screen off animation and add a black surface to hide the

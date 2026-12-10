@@ -83,6 +83,9 @@ interface LightRevealScrimRepository {
     val useDarkWallpaperScrim: StateFlow<Boolean>
 
     fun startRevealAmountAnimator(reveal: Boolean, duration: Long = DEFAULT_REVEAL_DURATION)
+
+    /** Immediately completes an in-progress animation toward a fully covered screen. */
+    fun finishHiding()
 }
 
 @SysUISingleton
@@ -198,6 +201,12 @@ constructor(
             revealAmountAnimator.reverse()
         }
         scrimLogger.d(TAG, "startRevealAmountAnimator, reveal", reveal)
+    }
+
+    override fun finishHiding() {
+        if (willBeOrIsRevealed == false && revealAmountAnimator.isStarted) {
+            revealAmountAnimator.end()
+        }
     }
 
     override val revealEffect: Flow<LightRevealEffect> =

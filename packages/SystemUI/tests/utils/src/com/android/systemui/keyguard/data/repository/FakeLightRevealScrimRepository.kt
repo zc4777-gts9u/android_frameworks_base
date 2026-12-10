@@ -60,5 +60,9 @@ class FakeLightRevealScrimRepository : LightRevealScrimRepository {
         revealAnimatorRequests.add(RevealAnimatorRequest(reveal, duration))
     }
 
+    override fun finishHiding() {
+        setRevealAmount(0f)
+    }
+
     data class RevealAnimatorRequest(val reveal: Boolean, val duration: Long)
 }
